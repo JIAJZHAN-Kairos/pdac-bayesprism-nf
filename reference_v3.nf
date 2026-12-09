@@ -67,7 +67,7 @@ workflow {
     FETCH_INPUTS()
     BUILD_REFERENCE_V3(file(params.counts, checkIfExists: true), file(params.meta, checkIfExists: true),
                        file(params.genes, checkIfExists: true), FETCH_INPUTS.out.liver)
-    if (params.run_bayesprism) {
+    if (params.run_bayesprism.toString() != 'false') {
         if (!params.mixtures) error 'Set --mixtures (or --run_bayesprism false)'
         mixtures = channel.fromPath(params.mixtures, checkIfExists: true).map { f -> tuple(f.baseName.replaceFirst(/^mixture_/, ''), f) }
         BAYESPRISM_V3(mixtures, BUILD_REFERENCE_V3.out.reference.first())
