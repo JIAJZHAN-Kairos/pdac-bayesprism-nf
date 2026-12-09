@@ -13,10 +13,21 @@ process DOWNLOAD_ATLAS {
     path 'scAtlas.rds.gz'
     script:
     """
-    for i in \$(seq 1 30); do
-        curl -fsSL -C - -o scAtlas.rds.gz '${params.atlas_url}' && break
-        echo "attempt \$i failed; retrying" >&2; sleep 60
-    done
+    # Zenodo serves ~5 MB/s per connection: fetch 1 GiB byte ranges in parallel, each retried on its own.
+    size=\$(curl -fsSIL '${params.atlas_url}' | grep -i '^content-length' | tail -1 | tr -dc '0-9')
+    chunk=1073741824; n=\$(( (size + chunk - 1) / chunk ))
+    fetch() {
+        i=\$1; s=\$(( i * \$chunk )); e=\$(( s + \$chunk - 1 )); [ \$e -ge \$size ] && e=\$(( \$size - 1 ))
+        want=\$(( e - s + 1 ))
+        for a in \$(seq 1 20); do
+            curl -fsSL -r \$s-\$e -o part_\$(printf %04d \$i) '${params.atlas_url}' && [ \$(wc -c < part_\$(printf %04d \$i)) -eq \$want ] && return 0
+            sleep 30
+        done
+        return 1
+    }
+    export -f fetch; export size chunk
+    seq 0 \$(( n - 1 )) | xargs -P ${task.cpus * 4} -I{} bash -c 'fetch {}'
+    cat part_* > scAtlas.rds.gz && rm part_*
     echo '${params.atlas_md5}  scAtlas.rds.gz' | md5sum -c -
     """
 }
