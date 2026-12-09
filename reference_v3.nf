@@ -57,7 +57,7 @@ process BUILD_REFERENCE_V3 {
     set -o pipefail
     export R_LIBS_USER="\$PWD/Rlib"
     install_bayesprism.R "\$R_LIBS_USER" ${task.cpus} > install.log 2>&1
-    Rscript -e '.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())); BiocManager::install(c("rhdf5", "data.table"), lib = Sys.getenv("R_LIBS_USER"), update = FALSE, ask = FALSE); library(rhdf5); library(data.table)' >> install.log 2>&1
+    Rscript -e '.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())); BiocManager::install(c("rhdf5", "data.table", "R.utils"), lib = Sys.getenv("R_LIBS_USER"), update = FALSE, ask = FALSE); library(rhdf5); library(data.table); library(R.utils)' >> install.log 2>&1
     build_reference_v3.R ${counts} ${meta} ${genes} . ${task.cpus} ${liver} 2>&1 | tee build.log
     """
 }
