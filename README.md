@@ -26,3 +26,16 @@ Zenodo 14199536, CC-BY-4.0), checks its md5, and writes the object structure, ce
 (`atlas_inspect/`, `atlas_counts/`) to `--outdir`. The cell-type mapping for the BayesPrism reference is built from these.
 
     nextflow run atlas_v3.nf --outdir s3://.../bayesprism/<date>-v3 [--atlas s3://.../scAtlas.rds.gz]
+
+`reference_v3.nf` builds `bayesprism_reference_v3.rds` from those outputs (`bin/build_reference_v3.R`) and, unless
+`--run_bayesprism false`, deconvolves `--mixtures` with it (results under `<outdir>/results/<source>`):
+
+* GSE202051 (single-nucleus) is excluded; the remaining 11 studies are single-cell.
+* Malignant cells: ductal cells of tumour samples with an expression-inferred CNV signal above the 99th percentile
+  of normal ductal cells (adjacent-normal/donor samples; within-sample immune/stromal reference; epithelial
+  baseline removed leave-one-sample-out) and correlated with their sample's CNV consensus. Per-sample states,
+  at most 12 samples per study and 200 cells per sample. Uncalled tumour-sample ductal cells are not used.
+* Hepatocyte-like atlas cells (hepatocyte-gene score above the 99.9th percentile outside liver samples) are removed;
+  a Hepatocyte type comes from 10x single-cell normal hepatocytes in Guilliams et al. 2022 and Tabula Sapiens liver
+  (CELLxGENE raw counts, genes mapped by Ensembl ID to GENCODE v32 names).
+* QC tables (`reference/qc/`): CNV calls and null, per-sample calls, hepatocyte filtering, cell counts, marker means.
