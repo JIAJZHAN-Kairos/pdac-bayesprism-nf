@@ -18,3 +18,11 @@ cell-state and cell-type fractions, final (updated) cell-type fractions,
 posterior CVs, the full BayesPrism object and a run receipt.
 Sources are deconvolved separately so the malignant reference is never updated
 across quantification pipelines.
+
+## Reference v3 (branch `reference-v3`)
+
+`atlas_v3.nf` fetches the Loveless et al. 2024 PDAC scRNA-seq atlas (Clin Cancer Res, doi:10.1158/1078-0432.CCR-24-2183;
+Zenodo 14199536, CC-BY-4.0), checks its md5, and writes the object structure, cell metadata and each raw-count layer
+(`atlas_inspect/`, `atlas_counts/`) to `--outdir`. The cell-type mapping for the BayesPrism reference is built from these.
+
+    nextflow run atlas_v3.nf --outdir s3://.../bayesprism/<date>-v3 [--atlas s3://.../scAtlas.rds.gz]
