@@ -51,7 +51,7 @@ genes <- fread(genes_path, header = FALSE, col.names = c("chr", "start", "gene_n
 genes <- genes[!duplicated(gene_name)]
 
 logexpr <- function(g, cells) {
-  x <- as.matrix(counts[g, cells, drop = FALSE])
+  x <- as.matrix(counts[, cells, drop = FALSE][g, , drop = FALSE])   # columns first: row-subsetting the full matrix copies ~1e9 entries
   log2(sweep(x, 2, lib[cells], "/") * 1e5 + 1)
 }
 
@@ -99,14 +99,19 @@ sample_cells <- function(s) {
 }
 # Normal ductal: per-sample mean profile -> epithelial baseline (leave-one-sample-out) and the null distribution.
 normal_samples <- meta[normal_sample == TRUE, unique(sample)]
+# Workers return "skip" when a sample lacks cells; NULL means the worker died (e.g. out of memory) and is an error.
+stop_on_worker_error <- function(x) {
+  e <- Filter(function(v) inherits(v, "try-error"), x); if (length(e)) stop("worker failed: ", e[[1]])
+  if (any(vapply(x, is.null, logical(1)))) stop(sum(vapply(x, is.null, logical(1))), " worker(s) returned no result")
+}
+workers <- min(ncores, 8L)
 nprof <- mclapply(normal_samples, function(s) {
   cc <- sample_cells(s)
-  if (length(cc$test) < P$min_normal_ductal || length(cc$ref) < P$min_ref_cnv) return(NULL)
+  if (length(cc$test) < P$min_normal_ductal || length(cc$ref) < P$min_ref_cnv) return("skip")
   cnv_profile(cc$test, cc$ref)[, cc$test, drop = FALSE]
-}, mc.cores = ncores)
-stop_on_worker_error <- function(x) { e <- Filter(function(v) inherits(v, "try-error"), x); if (length(e)) stop("worker failed: ", e[[1]]) }
+}, mc.cores = workers, mc.preschedule = FALSE)
 stop_on_worker_error(nprof)
-names(nprof) <- normal_samples; nprof <- Filter(Negate(is.null), nprof)
+names(nprof) <- normal_samples; nprof <- Filter(is.matrix, nprof)
 if (length(nprof) < 5) stop("Too few normal samples with ductal and reference cells for the CNV baseline: ", length(nprof))
 nmeans <- sapply(nprof, rowMeans); base_all <- rowMeans(nmeans)
 cons_cor <- function(adj, sig, thr) {
@@ -132,14 +137,14 @@ say("CNV null from", length(nprof), "normal samples,", nrow(null), "ductal cells
 tumour_samples <- meta[tumour_sample == TRUE, unique(sample)]
 calls <- mclapply(tumour_samples, function(s) {
   cc <- sample_cells(s)
-  if (length(cc$test) < P$min_consensus || length(cc$ref) < P$min_ref_cnv) return(NULL)
+  if (length(cc$test) < P$min_consensus || length(cc$ref) < P$min_ref_cnv) return(data.table())
   sm <- cnv_profile(cc$test, cc$ref)
   adj <- sm[, cc$test, drop = FALSE] - base_all
   sig <- colMeans(adj^2)
   ref_adj <- sm[, cc$ref, drop = FALSE]
   data.table(sample = s, cell_id = cc$test, signal = sig, cor = cons_cor(adj, sig, sig_thr),
              n_ref = length(cc$ref), ref_signal_median = median(colMeans(ref_adj^2)))
-}, mc.cores = ncores)
+}, mc.cores = workers, mc.preschedule = FALSE)
 stop_on_worker_error(calls); calls <- rbindlist(calls)
 calls[, malignant := signal > sig_thr & cor > cor_thr]
 calls <- merge(calls, meta[, .(cell_id, study, cluster, disease_state, met_site, umi)], by = "cell_id")
@@ -208,7 +213,7 @@ for (f in liver_paths) {
   ob[, row := .I]
   keep <- ob[grepl("hepatocyte", cell_type) & suspension == "cell" & grepl("^10x", assay) & disease == "normal"]
   say(ds, ": obs", nrow(ob), "; 10x single-cell normal hepatocytes", nrow(keep), "from", uniqueN(keep$donor), "donors")
-  if (!nrow(keep)) next
+  if (nrow(keep) < 50) { say(ds, ": fewer than 50 hepatocytes, dataset not used"); next }
   keep <- keep[keep$row %in% bal(keep$row, keep$donor, P$max_per_type)]
   xg <- if (any(h5ls(f)$group == "/raw")) "/raw" else ""
   enc <- h5readAttributes(f, paste0(xg, "/X"))[["encoding-type"]]
