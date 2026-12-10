@@ -1,7 +1,8 @@
 #!/usr/bin/env Rscript
 # BayesPrism reference v3b: variants of reference v3 that test the failure modes seen in the v3 deconvolution.
 #
-# Usage: build_reference_v3b.R REFERENCE_V3_RDS REFERENCE_V2_RDS OUT_DIR
+# Usage: build_reference_v3b.R REFERENCE_V3_RDS REFERENCE_V2_RDS OUT_DIR [VARIANTS]
+#   VARIANTS: comma-separated subset of the variants below to write (default: all)
 #
 # v3 problems: (1) non-liver bulk samples received a spurious Hepatocyte fraction (median ~0.03) although they
 # barely express ALB; (2) the T_NK fraction was ~0 in every sample and stopped tracking T-cell markers
@@ -12,13 +13,16 @@
 #   C_nocyc_nohep     as A without the T_NK_cycling / Myeloid_cycling states      (cycling immune states vs tumour proliferation)
 #   D_v2tnk_nohep     as A with the Loveless T_NK cells replaced by the v2 reference T/NK cells (genes shared by v2 and v3)
 #                     -> tells whether the Loveless T_NK profile itself is the problem
-#   A_hep, C_nocyc_hep  as A / C with the Hepatocyte type, for liver biopsies only
+#   E_amb0_nohep      as A with pancreatic ambient genes (acinar + islet sets below) set to 0 in immune and stromal cells
+#                     (the Loveless T_NK pseudo-bulk has ~1% of its counts on PRSS1; v2 T/NK has none)
+#   A_hep, C_nocyc_hep, E_amb0_hep  as A / C / E with the Hepatocyte type, for liver biopsies only
 # An earlier v3b draft decontaminated the atlas with decontX: pancreatic ambient genes were <1% of T_NK/B/Myeloid
 # counts, and decontX stripped most counts from acinar/ductal/endocrine cells, so it was dropped.
 suppressPackageStartupMessages({ library(Matrix); library(data.table) })
 a <- commandArgs(trailingOnly = TRUE)
-if (length(a) != 3L) stop("Usage: build_reference_v3b.R REFERENCE_V3_RDS REFERENCE_V2_RDS OUT_DIR")
+if (!length(a) %in% 3:4) stop("Usage: build_reference_v3b.R REFERENCE_V3_RDS REFERENCE_V2_RDS OUT_DIR [VARIANTS]")
 ref_path <- a[[1]]; v2_path <- a[[2]]; out <- a[[3]]
+want <- if (length(a) == 4L && a[[4]] != "all") strsplit(a[[4]], ",")[[1]] else NULL
 qc <- file.path(out, "qc"); dir.create(qc, recursive = TRUE, showWarnings = FALSE)
 say <- function(...) { cat(format(Sys.time(), "%F %T"), ..., "\n"); flush(stdout()) }
 wtsv <- function(x, f) fwrite(x, file.path(qc, f), sep = "\t", quote = FALSE, na = "NA")
@@ -66,6 +70,7 @@ wtsv(data.table(gene = mk, T_NK_v3 = p3["T_NK", mk], T_NK_v2 = p3["T_NK_v2", mk]
 
 # ---------------------------------------------------------------- variants
 make_ref <- function(M, md, variant, note) {
+  if (!is.null(want) && !variant %in% want) return(NULL)
   ok <- rowSums(M) >= 200
   M <- as(M[ok, , drop = FALSE], "dgCMatrix"); md <- md[ok]
   stopifnot(identical(rownames(M), md$cell_id), !anyDuplicated(md$cell_id))
@@ -80,12 +85,24 @@ make_ref <- function(M, md, variant, note) {
 hep <- cm$cell_type == "Hepatocyte"
 cyc <- cm$cell_state %in% c("T_NK_cycling", "Myeloid_cycling")
 tnk <- cm$cell_type == "T_NK"
+# E: zero pancreatic ambient genes in cell types that do not express them.
+amb_genes <- intersect(c(amb_sets$acinar, amb_sets$islet), colnames(X))
+nonpanc <- cm$cell_type %in% c("T_NK", "Myeloid", "B_cell", "Plasma_cell", "Mast_cell", "Fibroblast", "Pericyte", "Endothelial")
+Xe <- X
+Xe[nonpanc, amb_genes] <- 0
+Xe <- drop0(Xe)
+wtsv(data.table(cell_type = cm$cell_type, removed = rowSums(X) - rowSums(Xe), total = rowSums(X))[
+  , .(cells = .N, removed_fraction_of_counts = sum(removed) / sum(total), cells_losing_gt_5pct = sum(removed / total > 0.05)), by = cell_type],
+  "E_amb0_removed_counts.tsv")
+say("E: ambient genes zeroed in", sum(nonpanc), "immune/stromal cells:", paste(amb_genes, collapse = ","))
 counts_tab <- rbind(
   make_ref(X[!hep, ], cm[!hep], "A_nohep", "v3 cells and raw counts, Hepatocyte removed"),
   make_ref(X[!hep & !cyc, ], cm[!hep & !cyc], "C_nocyc_nohep", "Hepatocyte and cycling T_NK/Myeloid removed"),
   make_ref(rbind(X[!hep & !tnk, genes], t2), rbind(cm[!hep & !tnk], t2_meta), "D_v2tnk_nohep",
            "Hepatocyte removed; Loveless T_NK replaced by v2 reference T/NK cells; genes shared with v2"),
+  make_ref(Xe[!hep, ], cm[!hep], "E_amb0_nohep", "Hepatocyte removed; acinar/islet ambient genes zeroed in immune and stromal cells"),
   make_ref(X, cm, "A_hep", "v3 cells and raw counts with Hepatocyte (liver biopsies)"),
-  make_ref(X[!cyc, ], cm[!cyc], "C_nocyc_hep", "cycling T_NK/Myeloid removed, with Hepatocyte (liver biopsies)"))
+  make_ref(X[!cyc, ], cm[!cyc], "C_nocyc_hep", "cycling T_NK/Myeloid removed, with Hepatocyte (liver biopsies)"),
+  make_ref(Xe, cm, "E_amb0_hep", "acinar/islet ambient genes zeroed in immune and stromal cells, with Hepatocyte (liver biopsies)"))
 wtsv(counts_tab[order(variant, cell_type)], "variant_cell_counts.tsv")
 say("variants written:", paste(unique(counts_tab$variant), collapse = ", "))

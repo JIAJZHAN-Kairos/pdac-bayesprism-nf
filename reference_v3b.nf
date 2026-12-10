@@ -8,10 +8,11 @@ params.reference_v2 = null   // bayesprism_reference_v2.rds (main.nf input), sou
 params.mixtures = null       // glob of mixture_<source>.rds (samples x genes counts)
 params.liver_samples = null  // text file, one mixture row name per line: liver biopsies
 params.liver_source = 'local_WTS_quant'
+params.variants = 'all'     // comma-separated subset of build_reference_v3b.R variants
 params.outdir = null
 
 process BUILD_REFERENCE_V3B {
-    publishDir "${params.outdir}/reference", mode: 'copy'
+    publishDir { params.variants == 'all' ? "${params.outdir}/reference" : "${params.outdir}/reference_${params.variants.tokenize(',').join('-')}" }, mode: 'copy'
     input:
     path reference
     path reference_v2
@@ -24,7 +25,7 @@ process BUILD_REFERENCE_V3B {
     set -o pipefail
     export R_LIBS_USER="\$PWD/Rlib"; mkdir -p "\$R_LIBS_USER"
     Rscript -e '.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())); BiocManager::install("data.table", lib = Sys.getenv("R_LIBS_USER"), update = FALSE, ask = FALSE); library(data.table)' > install.log 2>&1
-    build_reference_v3b.R ${reference} ${reference_v2} . 2>&1 | tee build.log
+    build_reference_v3b.R ${reference} ${reference_v2} . '${params.variants}' 2>&1 | tee build.log
     """
     stub:
     """
