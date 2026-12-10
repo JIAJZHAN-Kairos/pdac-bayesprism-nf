@@ -1,9 +1,10 @@
 nextflow.enable.dsl=2
 
-// Reference v3b: decontX-cleaned variants of reference v3, Hepatocyte used only for liver biopsies.
+// Reference v3b: variants of reference v3 (see bin/build_reference_v3b.R), Hepatocyte used only for liver biopsies.
 // Non-liver mixtures run against every *_nohep variant; the liver biopsies of params.liver_source are split
 // into their own mixture and run against every *_hep variant.
 params.reference = null      // bayesprism_reference_v3.rds from reference_v3.nf
+params.reference_v2 = null   // bayesprism_reference_v2.rds (main.nf input), source of the D_v2tnk T/NK cells
 params.mixtures = null       // glob of mixture_<source>.rds (samples x genes counts)
 params.liver_samples = null  // text file, one mixture row name per line: liver biopsies
 params.liver_source = 'local_WTS_quant'
@@ -13,6 +14,7 @@ process BUILD_REFERENCE_V3B {
     publishDir "${params.outdir}/reference", mode: 'copy'
     input:
     path reference
+    path reference_v2
     output:
     path 'ref_*.rds', emit: refs
     path 'qc/*'
@@ -21,13 +23,12 @@ process BUILD_REFERENCE_V3B {
     """
     set -o pipefail
     export R_LIBS_USER="\$PWD/Rlib"; mkdir -p "\$R_LIBS_USER"
-    # decontX: standalone Bioconductor package, falling back to celda (which also exports decontX)
-    Rscript -e '.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())); o <- list(lib = Sys.getenv("R_LIBS_USER"), update = FALSE, ask = FALSE, Ncpus = ${task.cpus}); do.call(BiocManager::install, c(list(c("data.table", "decontX")), o)); if (!requireNamespace("decontX", quietly = TRUE)) do.call(BiocManager::install, c(list("celda"), o)); library(data.table); stopifnot(requireNamespace("decontX", quietly = TRUE) || requireNamespace("celda", quietly = TRUE))' 2>&1 | tee install.log | { grep -iE "error|warning|fail|non-zero|DONE [(]" >&2 || true; }
-    build_reference_v3b.R ${reference} . ${task.cpus} 2>&1 | tee build.log
+    Rscript -e '.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())); BiocManager::install("data.table", lib = Sys.getenv("R_LIBS_USER"), update = FALSE, ask = FALSE); library(data.table)' > install.log 2>&1
+    build_reference_v3b.R ${reference} ${reference_v2} . 2>&1 | tee build.log
     """
     stub:
     """
-    mkdir qc; touch qc/x.tsv build.log ref_A_nohep.rds ref_B_dx_nohep.rds ref_C_dx_nocyc_nohep.rds ref_B_dx_hep.rds ref_C_dx_nocyc_hep.rds
+    mkdir qc; touch qc/x.tsv build.log ref_A_nohep.rds ref_C_nocyc_nohep.rds ref_D_v2tnk_nohep.rds ref_A_hep.rds ref_C_nocyc_hep.rds
     """
 }
 
@@ -75,8 +76,8 @@ process BAYESPRISM_V3B {
 }
 
 workflow {
-    if (!params.reference || !params.mixtures || !params.liver_samples || !params.outdir) error 'Set --reference, --mixtures, --liver_samples and --outdir'
-    BUILD_REFERENCE_V3B(file(params.reference, checkIfExists: true))
+    if (!params.reference || !params.reference_v2 || !params.mixtures || !params.liver_samples || !params.outdir) error 'Set --reference, --reference_v2, --mixtures, --liver_samples and --outdir'
+    BUILD_REFERENCE_V3B(file(params.reference, checkIfExists: true), file(params.reference_v2, checkIfExists: true))
     refs = BUILD_REFERENCE_V3B.out.refs.flatten().map { f -> tuple(f.baseName.replaceFirst(/^ref_/, ''), f) }
     nohep = refs.filter { it[0].endsWith('_nohep') }
     hep = refs.filter { it[0].endsWith('_hep') }      // '_nohep' does not end with '_hep'
