@@ -39,3 +39,16 @@ Zenodo 14199536, CC-BY-4.0), checks its md5, and writes the object structure, ce
   a Hepatocyte type comes from 10x single-cell normal hepatocytes in Guilliams et al. 2022 and Tabula Sapiens liver
   (CELLxGENE raw counts, genes mapped by Ensembl ID to GENCODE v32 names).
 * QC tables (`reference/qc/`): CNV calls and null, per-sample calls, hepatocyte filtering, cell counts, marker means.
+
+## Reference v3b (`reference_v3b.nf`)
+
+Variants of reference v3 built by `bin/build_reference_v3b.R` (raw counts of the v3 cells): `A` drops Hepatocyte,
+`C` also drops cycling T_NK/Myeloid, `D` swaps the Loveless T_NK cells for the v2 reference T/NK cells, `E` sets
+28 acinar/islet genes to 0 in immune and stromal cells (the Loveless T_NK pseudo-bulk has ~1% of its counts on
+PRSS1). `*_nohep` variants are run on every mixture except the liver biopsies of `--liver_source`, which are split
+out with `--liver_samples` and run against the `*_hep` variants. `--variants` restricts the build to a subset.
+
+```
+nextflow run reference_v3b.nf --reference <bayesprism_reference_v3.rds> --reference_v2 <bayesprism_reference_v2.rds> \
+  --mixtures 'mixture_*.rds' --liver_samples liver_samples.txt --outdir <out>
+```
