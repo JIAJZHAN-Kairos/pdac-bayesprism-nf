@@ -16,7 +16,9 @@
 #   B_dx_hep, C_dx_nocyc_hep  as B / C with the Hepatocyte type, for liver biopsies only
 # decontX runs per atlas study (batch) with the reference cell types as clusters; the Tabula Sapiens hepatocytes
 # are a single cell type from another dataset and are not decontaminated.
-suppressPackageStartupMessages({ library(Matrix); library(data.table); library(decontX) })
+suppressPackageStartupMessages({ library(Matrix); library(data.table) })
+decontX <- if (requireNamespace("decontX", quietly = TRUE)) decontX::decontX else celda::decontX
+decontXcounts <- if (requireNamespace("decontX", quietly = TRUE)) decontX::decontXcounts else celda::decontXcounts
 a <- commandArgs(trailingOnly = TRUE)
 if (length(a) != 3L) stop("Usage: build_reference_v3b.R REFERENCE_V3_RDS OUT_DIR NCORES")
 ref_path <- a[[1]]; out <- a[[2]]; ncores <- as.integer(a[[3]])

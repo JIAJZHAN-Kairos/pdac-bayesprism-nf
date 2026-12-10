@@ -21,7 +21,8 @@ process BUILD_REFERENCE_V3B {
     """
     set -o pipefail
     export R_LIBS_USER="\$PWD/Rlib"; mkdir -p "\$R_LIBS_USER"
-    Rscript -e '.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())); BiocManager::install(c("decontX", "data.table"), lib = Sys.getenv("R_LIBS_USER"), update = FALSE, ask = FALSE, Ncpus = ${task.cpus}); library(decontX); library(data.table)' > install.log 2>&1
+    # decontX: standalone Bioconductor package, falling back to celda (which also exports decontX)
+    Rscript -e '.libPaths(c(Sys.getenv("R_LIBS_USER"), .libPaths())); o <- list(lib = Sys.getenv("R_LIBS_USER"), update = FALSE, ask = FALSE, Ncpus = ${task.cpus}); do.call(BiocManager::install, c(list(c("data.table", "decontX")), o)); if (!requireNamespace("decontX", quietly = TRUE)) do.call(BiocManager::install, c(list("celda"), o)); library(data.table); stopifnot(requireNamespace("decontX", quietly = TRUE) || requireNamespace("celda", quietly = TRUE))' 2>&1 | tee install.log | { grep -iE "error|warning|fail|non-zero|DONE [(]" >&2 || true; }
     build_reference_v3b.R ${reference} . ${task.cpus} 2>&1 | tee build.log
     """
     stub:
