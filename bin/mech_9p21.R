@@ -15,7 +15,7 @@ log("reading", rds); obj <- readRDS(rds); log("cells", ncol(obj))
 red <- Reductions(obj); log("reductions:", paste(red, collapse = ","))
 umap_name <- red[grepl("umap", red, ignore.case = TRUE)][1]
 um <- if (!is.na(umap_name)) Embeddings(obj, umap_name)[, 1:2] else NULL
-obj <- DietSeurat(obj, assays = "RNA"); DefaultAssay(obj) <- "RNA"
+DefaultAssay(obj) <- "RNA"; obj <- DietSeurat(obj, assays = "RNA")
 if (inherits(obj[["RNA"]], "Assay5")) obj[["RNA"]] <- JoinLayers(obj[["RNA"]])
 md <- obj@meta.data
 
